@@ -1,0 +1,127 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HOUSE CALL — Curling Tournament</title>
+<style>html,body{margin:0;background:#071522;color:#eaf6ff;font-family:system-ui,sans-serif}main{max-width:1020px;margin:0 auto;padding:10px}canvas{width:100%;height:auto;display:block;border-radius:14px;box-shadow:0 18px 50px #0008;touch-action:none}h1{font-size:20px;margin:4px 0}p{margin:4px 0 10px;color:#b9d7ea;font-size:14px}</style></head>
+<body><main><h1>🥌 HOUSE CALL — Curling Tournament</h1>
+<p>Drag back from the stone to aim, release to throw. While it slides, scrub mouse / finger fast in front of it to <b>sweep</b> — sweeping cuts friction and straightens the curl. Beat 3 ghost-AI rivals in a bracket. <b>R</b> replay-coach last shot · <b>M</b> mute · AI-assisted entry, original code &amp; art, fully offline.</p>
+<canvas id="c" width="1000" height="620"></canvas></main>
+<script>
+"use strict";
+const cv=document.getElementById('c'),x=cv.getContext('2d'),W=1000,H=620;
+const HOUSE={x:810,y:310},R=17,sheet={x:60,y:90,w:880,h:440};
+let seed=(+new URLSearchParams(location.search).get('seed')||7)>>>0;
+const rnd=()=>((seed=(seed*1664525+1013904223)>>>0)/4294967296);
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const RIVALS=[{n:'FROSTBYTE',skill:.55,col:'#ff5470'},{n:'GLACIER GHOUL',skill:.72,col:'#b388ff'},{n:'THE HOUSE GHOST',skill:.88,col:'#ffd166'}];
+let mode='menu',round=0,stones=[],turn='you',thrown={you:0,ai:0},score={you:0,ai:0},match={you:0,ai:0};
+let aim=null,moving=null,sweep=0,lastMouse=null,msg='',coach='',replay=null,ghostTrail=[],trail=[],shake=0,muted=false,t=0,endTimer=0;
+let AC=null;function beep(f,d=.08,g=.05){if(muted)return;try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();const o=AC.createOscillator(),gn=AC.createGain();o.frequency.value=f;gn.gain.setValueAtTime(g,AC.currentTime);gn.gain.exponentialRampToValueAtTime(.001,AC.currentTime+d);o.connect(gn).connect(AC.destination);o.start();o.stop(AC.currentTime+d)}catch(e){}}
+function newMatch(){stones=[];thrown={you:0,ai:0};score={you:0,ai:0};turn='you';moving=null;aim=null;msg='Your throw — drag back from the stone, release to slide.';coach='Coach: aim a touch wide — the stone curls toward its spin as it slows.'}
+function startGame(){round=0;match={you:0,ai:0};mode='play';newMatch()}
+function stonePos(){return{x:150,y:310}}
+function throwStone(who,vx,vy,spin){const s={x:150,y:310,vx,vy,spin,who,col:who==='you'?'#37c8ff':RIVALS[round].col,trail:[]};stones.push(s);moving=s;thrown[who]++;trail=[];beep(180,.15,.06)}
+function aiThrow(){const sk=RIVALS[round].skill;let tx=HOUSE.x+(rnd()-.5)*150*(1.15-sk),ty=HOUSE.y+(rnd()-.5)*170*(1.15-sk);
+ // AI sometimes targets your best stone to knock it out
+ const mine=stones.filter(s=>s.who==='you'&&dist(s,HOUSE)<130).sort((a,b)=>dist(a,HOUSE)-dist(b,HOUSE))[0];
+ if(mine&&rnd()<sk*.55){tx=mine.x;ty=mine.y}
+ const dx=tx-150,dy=ty-310,d=Math.hypot(dx,dy),sp=255+ (d-660)*.28+(rnd()-.5)*46*(1.1-sk);
+ throwStone('ai',dx/d*sp,dy/d*sp,(rnd()<.5?-1:1)*(.5+rnd()*.5));msg=RIVALS[round].n+' throws… watch the ghost line.'}
+function endScore(){const live=stones.filter(s=>dist(s,HOUSE)<=132).sort((a,b)=>dist(a,HOUSE)-dist(b,HOUSE));
+ if(!live.length)return{who:null,pts:0};const w=live[0].who;let pts=0;for(const s of live){if(s.who===w)pts++;else break}return{who:w,pts}}
+function finishEnd(){const r=endScore();if(r.who)score[r.who]+=r.pts;
+ coach=r.who==='you'?`Coach: +${r.pts} — closest stone wins the end. Protect it with a guard next time.`:
+   r.who==='ai'?`Coach: rival takes ${r.pts}. Knock their counter out or draw inside it — sweep late to hold your line.`:
+   'Coach: blank end. Nobody in the house — throw with more weight.';
+ if(score.you>=4||score.ai>=4||(thrown.you>=8&&thrown.ai>=8)){match[score.you>=score.ai?'you':'ai']++;
+   if(round>=2||match.you>=2||match.ai>=2){mode='over';msg=match.you>match.ai?'🏆 TOURNAMENT CHAMPION!':'The ghost keeps the house…'}else{round++;mode='between';msg='Next rival: '+RIVALS[round].n}
+ }else{mode='between';msg=`End over — You ${score.you} : ${score.ai} ${RIVALS[round].n}. First to 4 takes the match.`}}
+function nextTurn(){moving=null;sweep=0;
+ if(thrown.you>=4&&thrown.ai>=4){ // one end = 4 each, then score, reset stones, keep match score
+   const r=endScore();if(r.who)score[r.who]+=r.pts;
+   coach=r.who?`Coach: ${r.who==='you'?'You take':'Rival takes'} ${r.pts}. Replay (R) shows the last line.`:'Coach: blank end — more weight!';
+   if(score.you>=4||score.ai>=4){match[score.you>score.ai?'you':'ai']++;
+     if(round>=2||match.you>=2||match.ai>=2){mode='over';return}
+     round++;score={you:0,ai:0};msg='Match won! Next rival: '+RIVALS[round].n+' — click to start.';mode='between';return}
+   stones=[];thrown={you:0,ai:0};turn=score.you<=score.ai?'you':'ai';msg=`You ${score.you} : ${score.ai} — new end, ${turn==='you'?'your':'rival'} throw.`;
+   if(turn==='ai')setTimeout(aiThrow,700);return}
+ turn=turn==='you'?'ai':'you';msg=turn==='you'?'Your throw — drag back, release, then sweep!':RIVALS[round].n+' is lining up…';
+ if(turn==='ai')setTimeout(aiThrow,750)}
+function physics(dt){if(!moving)return;const s=moving,sp=Math.hypot(s.vx,s.vy);
+ if(sp<4){s.vx=s.vy=0;ghostTrail=s.trail.slice();nextTurn();return}
+ // INNOVATION 1: real sweep physics — scrubbing cuts friction + curl
+ const sweepBoost=turn==='you'?clamp(sweep,0,1):RIVALS[round].skill*.35;
+ const fric=34*(1-.62*sweepBoost),curl=s.spin*9*(1-.75*sweepBoost)*(140/(sp+140));
+ const ux=s.vx/sp,uy=s.vy/sp;s.vx-=ux*fric*dt;s.vy-=uy*fric*dt;
+ s.vx+=-uy*curl*dt;s.vy+=ux*curl*dt;
+ s.x+=s.vx*dt;s.y+=s.vy*dt;s.trail.push({x:s.x,y:s.y});if(s.trail.length>400)s.trail.shift();
+ sweep=Math.max(0,sweep-dt*1.6);
+ for(const o of stones){if(o===s)continue;const d=dist(s,o);if(d<R*2&&d>0){const nx=(s.x-o.x)/d,ny=(s.y-o.y)/d,rel=(s.vx-o.vx)*nx+(s.vy-o.vy)*ny;
+   if(rel<0){const imp=-rel*.92;s.vx+=imp*nx;s.vy+=imp*ny;o.vx-=imp*nx;o.vy-=imp*ny;shake=Math.min(8,Math.abs(rel)*.05);beep(90+Math.abs(rel),.07,.08);
+     // knocked stones keep sliding briefly via simple decay in render loop list
+     o.slide=true}}}
+ for(const o of stones){if(o.slide&&o!==moving){o.x+=o.vx*dt;o.y+=o.vy*dt;o.vx*=(1-2.2*dt);o.vy*=(1-2.2*dt);if(Math.hypot(o.vx,o.vy)<4)o.slide=false}}
+ if(s.x>sheet.x+sheet.w+30||s.y<sheet.y-30||s.y>sheet.y+sheet.h+30){stones=stones.filter(q=>q!==s);msg='Out of play!';nextTurn()}}
+function drawIce(){const g=x.createLinearGradient(0,90,0,530);g.addColorStop(0,'#dff3ff');g.addColorStop(.5,'#bfe6fb');g.addColorStop(1,'#9fd3f2');
+ x.fillStyle=g;x.fillRect(sheet.x,sheet.y,sheet.w,sheet.h);
+ x.strokeStyle='#ffffff88';for(let i=0;i<70;i++){const px=sheet.x+((i*137)%880),py=sheet.y+((i*89)%440);x.beginPath();x.moveTo(px,py);x.lineTo(px+26,py+3);x.stroke()}
+ x.strokeStyle='#2b6ea8';x.lineWidth=3;x.strokeRect(sheet.x,sheet.y,sheet.w,sheet.h);
+ x.fillStyle='#2b6ea8';x.fillRect(238,sheet.y,4,sheet.h); // hog line
+ [[132,'#3a86ff'],[96,'#ffffff'],[60,'#e63946'],[26,'#ffffff']].forEach(([r,c])=>{x.fillStyle=c;x.beginPath();x.arc(HOUSE.x,HOUSE.y,r,0,7);x.fill()});
+ x.fillStyle='#123';x.beginPath();x.arc(HOUSE.x,HOUSE.y,5,0,7);x.fill();
+ x.strokeStyle='#1236';x.beginPath();x.moveTo(sheet.x,310);x.lineTo(sheet.x+sheet.w,310);x.stroke()}
+function drawStone(s,ghost){x.save();if(ghost)x.globalAlpha=.45;
+ x.fillStyle='#0003';x.beginPath();x.ellipse(s.x+3,s.y+6,R,R*.55,0,0,7);x.fill();
+ const g=x.createRadialGradient(s.x-6,s.y-7,3,s.x,s.y,R);g.addColorStop(0,'#ffffff');g.addColorStop(.55,'#cfd8e3');g.addColorStop(1,'#7d8ea3');
+ x.fillStyle=g;x.beginPath();x.arc(s.x,s.y,R,0,7);x.fill();x.strokeStyle='#41566e';x.lineWidth=2;x.stroke();
+ x.fillStyle=s.col;x.beginPath();x.arc(s.x,s.y,10,0,7);x.fill();
+ x.strokeStyle='#fff';x.lineWidth=4;x.beginPath();x.arc(s.x,s.y,7,-.6,2.2);x.stroke();x.restore()}
+function text(s,px,py,size=17,col='#eaf6ff',align='left',bold=false){x.fillStyle=col;x.font=`${bold?'700 ':''}${size}px system-ui`;x.textAlign=align;x.fillText(s,px,py)}
+function draw(){x.save();if(shake>0){x.translate((rnd()-.5)*shake,(rnd()-.5)*shake);shake*=.85}
+ x.fillStyle='#071522';x.fillRect(0,0,W,H);drawIce();
+ // ghost trail of previous throw (INNOVATION 2/3 visual)
+ if(ghostTrail.length>2){x.strokeStyle='#ffffff55';x.setLineDash([5,7]);x.beginPath();ghostTrail.forEach((p,i)=>i?x.lineTo(p.x,p.y):x.moveTo(p.x,p.y));x.stroke();x.setLineDash([])}
+ for(const s of stones){if(s.trail&&s===moving&&s.trail.length>2){x.strokeStyle=s.col+'88';x.beginPath();s.trail.forEach((p,i)=>i?x.lineTo(p.x,p.y):x.moveTo(p.x,p.y));x.stroke()}}
+ stones.forEach(s=>drawStone(s,false));
+ if(mode==='play'&&turn==='you'&&!moving){drawStone({...stonePos(),col:'#37c8ff'},false);
+   if(aim){const dx=150-aim.x,dy=310-aim.y;x.strokeStyle='#ffd166';x.lineWidth=3;x.setLineDash([8,6]);x.beginPath();x.moveTo(150,310);
+     x.quadraticCurveTo(150+dx*2.2,310+dy*2.2+dx*.12,150+dx*4.4,310+dy*4.4+dx*.3);x.stroke();x.setLineDash([]);
+     text('POWER '+Math.round(clamp(Math.hypot(dx,dy)/1.6,0,100))+'%',150,262,16,'#ffd166','center',true)}}
+ if(moving&&turn==='you'){text('SWEEP! scrub fast → friction ↓ curl ↓  '+'▓'.repeat(Math.round(clamp(sweep,0,1)*10)),500,568,19,'#7CFC9A','center',true)}
+ // HUD
+ text(`🥌 HOUSE CALL — Round ${round+1}/3 vs ${RIVALS[round].n}`,24,36,22,'#fff','left',true);
+ text(`YOU ${score.you} : ${score.ai} ${RIVALS[round].n}   ·   Matches ${match.you}-${match.ai}   ·   Stones ${thrown.you}/4 vs ${thrown.ai}/4`,24,62,16,'#b9d7ea');
+ text(msg,500,596,17,'#ffe9a8','center',true);
+ if(coach)text(coach,976,36,13,'#9be7c4','right');
+ if(mode==='menu'){x.fillStyle='#04101ecc';x.fillRect(0,0,W,H);
+   text('🥌 HOUSE CALL',500,190,64,'#fff','center',true);text('CURLING TOURNAMENT',500,238,30,'#37c8ff','center',true);
+   text('Drag back · release · SWEEP the ice to bend physics',500,300,20,'#eaf6ff','center');
+   text('3 ghost-AI rivals · knock-outs · replay coach (R)',500,336,18,'#b9d7ea','center');
+   text('▶ CLICK TO PLAY',500,420,28,'#ffd166','center',true)}
+ if(mode==='between'){x.fillStyle='#04101eb8';x.fillRect(0,0,W,H);text(msg,500,290,26,'#fff','center',true);text(coach,500,336,17,'#9be7c4','center');text('▶ CLICK TO CONTINUE',500,410,24,'#ffd166','center',true)}
+ if(mode==='over'){x.fillStyle='#04101ed8';x.fillRect(0,0,W,H);text(msg,500,270,44,'#ffd166','center',true);
+   text(`Matches ${match.you} — ${match.ai}`,500,330,24,'#fff','center');text('▶ CLICK TO PLAY AGAIN',500,420,26,'#37c8ff','center',true)}
+ x.restore()}
+let last=performance.now();
+function loop(now){const dt=Math.min(.033,(now-last)/1000);last=now;t+=dt;if(mode==='play')physics(dt);draw();requestAnimationFrame(loop)}
+function pos(e){const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height}}
+cv.addEventListener('pointerdown',e=>{const p=pos(e);lastMouse=p;
+ if(mode==='menu'){startGame();return}if(mode==='between'){mode='play';newMatch();return}if(mode==='over'){startGame();return}
+ if(mode==='play'&&turn==='you'&&!moving)aim=p});
+cv.addEventListener('pointermove',e=>{const p=pos(e);
+ if(moving&&turn==='you'&&lastMouse){const d=Math.hypot(p.x-lastMouse.x,p.y-lastMouse.y);if(p.x>moving.x-40)sweep=clamp(sweep+d/260,0,1)}
+ lastMouse=p;if(aim)aim=p});
+cv.addEventListener('pointerup',e=>{if(!aim)return;const p=pos(e),dx=150-p.x,dy=310-p.y,pw=Math.hypot(dx,dy);aim=null;
+ if(pw<18){msg='Pull back further for power!';return}
+ const sp=clamp(pw*2.6,120,430);throwStone('you',dx/pw*sp,dy/pw*sp,dy>=0?-.8:.8);msg='Sliding… SWEEP! scrub in front of the stone!'});
+addEventListener('keydown',e=>{if(e.key==='m'||e.key==='M')muted=!muted;
+ if(e.key==='r'||e.key==='R'){coach='Replay coach: dashed ghost = last line. '+(ghostTrail.length?'It finished '+(ghostTrail.length>10?Math.round(dist(ghostTrail[ghostTrail.length-1],HOUSE))+'px':'—')+' from the button. Sweep earlier to hold a straighter line.':'Throw first, then replay.');beep(660,.1,.05)}});
+// screenshot scenes
+const shot=new URLSearchParams(location.search).get('shot');
+if(shot){startGame();
+ if(shot==='play'||shot==='hard'){stones=[{x:790,y:292,vx:0,vy:0,spin:1,who:'you',col:'#37c8ff',trail:[]},{x:838,y:338,vx:0,vy:0,spin:1,who:'ai',col:RIVALS[0].col,trail:[]},{x:560,y:250,vx:0,vy:0,spin:1,who:'you',col:'#37c8ff',trail:[]}];
+   thrown={you:2,ai:1};score={you:2,ai:1};ghostTrail=Array.from({length:60},(_,i)=>({x:150+i*10.6,y:310-Math.sin(i/9)*22-i*.3}));
+   msg='Your throw — drag back, release, then sweep!';aim={x:96,y:352}}
+ if(shot==='over'){mode='over';match={you:2,ai:1};msg='🏆 TOURNAMENT CHAMPION!'}
+ if(shot==='start')mode='menu'}
+requestAnimationFrame(loop);
+</script></body></html>
