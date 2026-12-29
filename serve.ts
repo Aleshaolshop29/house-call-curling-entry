@@ -1,39 +1,29 @@
-// A tiny static file server for local play-testing: serves game/ on
-// http://localhost:8082 so the game runs exactly as a static host serves it.
-// Not part of the entry the grader runs; the entry itself needs no server.
-
-import { createReadStream, existsSync, statSync } from 'node:fs';
+// Tiny local server for HOUSE CALL play-testing: node serve.ts
+// Serves game/ on http://localhost:8082 with no dependencies.
 import { createServer } from 'node:http';
-import { extname, join, normalize, resolve } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = resolve(fileURLToPath(new URL('./game', import.meta.url)));
-const PORT = Number.parseInt(process.env.PORT ?? '8082', 10);
-
-const TYPES = {
+const root = join(fileURLToPath(new URL('.', import.meta.url)), 'game');
+const types: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
 };
 
-const server = createServer((request, response) => {
-  const url = new URL(request.url ?? '/', 'http://localhost');
-  let path = normalize(join(root, decodeURIComponent(url.pathname)));
-  if (existsSync(path) && statSync(path).isDirectory()) path = join(path, 'index.html');
-  if (!path.startsWith(root) || !existsSync(path) || !statSync(path).isFile()) {
-    response.writeHead(404, { 'content-type': 'text/plain' });
-    response.end('not found');
-    return;
+createServer(async (req, res) => {
+  const url = new URL(req.url ?? '/', 'http://localhost');
+  const rel = normalize(url.pathname === '/' ? 'index.html' : url.pathname.slice(1));
+  if (rel.startsWith('..')) { res.writeHead(403).end('forbidden'); return; }
+  try {
+    const body = await readFile(join(root, rel));
+    res.writeHead(200, { 'content-type': types[extname(rel)] ?? 'application/octet-stream' });
+    res.end(body);
+  } catch {
+    res.writeHead(404).end('not found');
   }
-  response.writeHead(200, { 'content-type': TYPES[extname(path)] ?? 'application/octet-stream' });
-  createReadStream(path).pipe(response);
-});
-
-server.listen(PORT, () => {
-  console.log(`Lumen Breaker at http://localhost:${PORT}/ (serving game/)`);
-});
+}).listen(8082, () => console.log('HOUSE CALL at http://localhost:8082'));
